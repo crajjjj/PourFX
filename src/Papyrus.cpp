@@ -7,7 +7,7 @@ namespace PourFX::Papyrus
 	namespace
 	{
 		constexpr auto         kScript = "PourFX"sv;
-		constexpr std::int32_t kAPIVersion = 1;
+		constexpr std::int32_t kAPIVersion = 2;
 
 		RE::ObjectRefHandle HandleOf(RE::TESObjectREFR* a_ref)
 		{
@@ -49,6 +49,7 @@ namespace PourFX::Papyrus
 		void  StopFrom(RE::StaticFunctionTag*, RE::TESObjectREFR* a_source) { Pours::Get().StopFrom(HandleOf(a_source)); }
 		void  StopAll(RE::StaticFunctionTag*, bool a_clear) { Pours::Get().StopAll(a_clear); }
 		void  SetFlow(RE::StaticFunctionTag*, std::int32_t a_handle, float a_flow) { Pours::Get().SetFlow(a_handle, a_flow); }
+		void  SetPuddles(RE::StaticFunctionTag*, std::int32_t a_handle, bool a_on) { Pours::Get().SetPuddles(a_handle, a_on); }
 		bool  IsPouring(RE::StaticFunctionTag*, std::int32_t a_handle) { return Pours::Get().IsPouring(a_handle); }
 		float GetPoured(RE::StaticFunctionTag*, std::int32_t a_handle) { return Pours::Get().Poured(a_handle); }
 		void  ReloadConfig(RE::StaticFunctionTag*) { Settings::Load(); }
@@ -80,6 +81,7 @@ namespace PourFX::Papyrus
 		a_vm->RegisterFunction("StopFrom"sv, kScript, StopFrom);
 		a_vm->RegisterFunction("StopAll"sv, kScript, StopAll);
 		a_vm->RegisterFunction("SetFlow"sv, kScript, SetFlow);
+		a_vm->RegisterFunction("SetPuddles"sv, kScript, SetPuddles);
 		a_vm->RegisterFunction("IsPouring"sv, kScript, IsPouring, true);
 		a_vm->RegisterFunction("GetPoured"sv, kScript, GetPoured, true);
 		a_vm->RegisterFunction("GetStatus"sv, kScript, GetStatus);

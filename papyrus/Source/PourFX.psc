@@ -41,6 +41,10 @@ Function StopAll(Bool abClear = false) global native
 ; Changes the flow of a running pour; 0 stops it.
 Function SetFlow(Int aiHandle, Float afFlow) global native
 
+; Off, what lands from now on leaves no puddle; one that is there dries in its own time. On
+; is how every pour starts, unless the settings allow no puddles at all. Since API version 2.
+Function SetPuddles(Int aiHandle, Bool abOn) global native
+
 ; True from the call that started it until its mouth has closed.
 Bool Function IsPouring(Int aiHandle) global native
 ; Millilitres poured so far; 0 once it has ended.

@@ -50,7 +50,8 @@ PourFX.PourVolume(akActor, "WEAPON", "water", 1000.0 * 0.5, 200.0 * Math.sqrt(0.
 ```
 
 `SetFlow(h, 80.0)` changes the strength of any running pour, `GetPoured(h)` tells how much has
-come out. Read it before `Stop`: it is 0 once the pour has ended.
+come out. Read it before `Stop`: it is 0 once the pour has ended. `SetPuddles(h, False)` keeps a
+pour from leaving puddles.
 
 `PourFX.psc` documents every function; `PourEx` sets direction, speed and offset.
 

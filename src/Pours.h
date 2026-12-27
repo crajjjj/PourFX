@@ -39,6 +39,7 @@ namespace PourFX
 		void         StopFrom(RE::ObjectRefHandle a_source);
 		void         StopAll(bool a_clear);  // a_clear: the liquid and the puddles vanish as well
 		void         SetFlow(std::int32_t a_handle, float a_flow);
+		void         SetPuddles(std::int32_t a_handle, bool a_on);
 
 		[[nodiscard]] bool        IsPouring(std::int32_t a_handle) const;
 		[[nodiscard]] float       Poured(std::int32_t a_handle) const;  // millilitres so far; 0 once it has ended
@@ -73,6 +74,7 @@ namespace PourFX
 			RE::NiPoint3 origin;  // the world position of the simulation's zero
 			bool         flowing{ true };
 			bool         placed{ false };
+			bool         pooling{ true };  // what lands leaves puddles
 			float        time{ 0.0f };
 			float        left{ 0.0f };     // of order.volume
 			float        ending{ -1.0f };  // seconds into closing the mouth, once that began
@@ -98,12 +100,14 @@ namespace PourFX
 				kStopFrom,
 				kStopAll,
 				kClear,
-				kFlow
+				kFlow,
+				kPuddles
 			};
 
 			Kind         kind{ Kind::kStart };
 			std::int32_t handle{ 0 };
 			Order        order;
+			bool         on{ false };
 		};
 
 		void Queue(Request a_request);

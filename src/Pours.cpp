@@ -85,6 +85,13 @@ namespace PourFX
 		Queue(std::move(request));
 	}
 
+	void Pours::SetPuddles(std::int32_t a_handle, bool a_on)
+	{
+		Request request{ Request::Kind::kPuddles, a_handle, {} };
+		request.on = a_on;
+		Queue(std::move(request));
+	}
+
 	bool Pours::IsPouring(std::int32_t a_handle) const
 	{
 		std::scoped_lock guard(_lock);
@@ -193,6 +200,13 @@ namespace PourFX
 					} else {
 						close(*pour);
 					}
+				}
+			}
+			break;
+		case Request::Kind::kPuddles:
+			for (auto& pour : _pours) {
+				if (pour->handle == a_request.handle) {
+					pour->pooling = a_request.on;
 				}
 			}
 			break;
@@ -354,7 +368,8 @@ namespace PourFX
 		};
 		a_pour.stream.Step(a_delta, nozzle, a_pour.liquid.fluid, a_settings.stream,
 			[&](const Vec3& a_from, const Vec3& a_to) { return cast(a_from, a_to, Ground::Sees::kEverything); });
-		a_pour.puddles.Step(a_delta, a_pour.stream.Landings(), a_pour.liquid.fluid, a_settings.puddle,
+		const std::span<const Landing> landings = a_pour.stream.Landings();
+		a_pour.puddles.Step(a_delta, a_pour.pooling ? landings : landings.first(0), a_pour.liquid.fluid, a_settings.puddle,
 			[&](const Vec3& a_from, const Vec3& a_to) { return cast(a_from, a_to, Ground::Sees::kFixed); });
 		if (!a_pour.flowing && a_pour.stream.Idle() && a_pour.puddles.All().empty()) {
 			return false;

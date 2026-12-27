@@ -28,7 +28,7 @@ std::uint32_t PourFX_GetVersion()
 	return version.major() * 10000u + version.minor() * 100u + version.patch();
 }
 
-std::uint32_t PourFX_GetInterfaceVersion() { return 1; }
+std::uint32_t PourFX_GetInterfaceVersion() { return 2; }
 
 std::int32_t PourFX_Start(RE::TESObjectREFR* source, const char* node, const char* liquid, float flow)
 {
@@ -77,6 +77,8 @@ void PourFX_StopFrom(RE::TESObjectREFR* source)
 void PourFX_StopAll(bool clear) { Pours::Get().StopAll(clear); }
 
 void PourFX_SetFlow(std::int32_t handle, float flow) { Pours::Get().SetFlow(handle, flow); }
+
+void PourFX_SetPuddles(std::int32_t handle, bool on) { Pours::Get().SetPuddles(handle, on); }
 
 bool PourFX_IsPouring(std::int32_t handle) { return Pours::Get().IsPouring(handle); }
 

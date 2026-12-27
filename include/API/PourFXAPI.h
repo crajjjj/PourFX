@@ -69,6 +69,10 @@ void PourFX_StopAll(bool clear);
 
 // Changes the flow of a running pour; 0 stops it.
 void PourFX_SetFlow(std::int32_t handle, float flow);
+// Off, what lands from now on leaves no puddle; one that is there dries in its own time.
+// On is how every pour starts, unless the user's settings allow no puddles at all.
+// Since interface version 2.
+void PourFX_SetPuddles(std::int32_t handle, bool on);
 // True from the call that started it until its mouth has closed.
 bool PourFX_IsPouring(std::int32_t handle);
 // Millilitres poured so far; 0 once it has ended.

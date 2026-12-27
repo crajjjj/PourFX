@@ -11,5 +11,6 @@ PourFX_Stop
 PourFX_StopFrom
 PourFX_StopAll
 PourFX_SetFlow
+PourFX_SetPuddles
 PourFX_IsPouring
 PourFX_GetPoured
