@@ -130,3 +130,42 @@ opacity = 0.62
 shine = 1.4
 gloss = 180
 reflection = 0.35
+
+[liquid.cum]
+mesh = "milk"
+density = 1030
+tension = 0.05
+viscosity = 0.5
+splash = 0.1
+depth = 0.006
+width = 2.0
+opacity = 0.92
+shine = 1.6
+gloss = 160
+reflection = 0.2
+
+[liquid.cum_yellow]
+mesh = "diluted_milk_yellow"
+density = 1030
+tension = 0.05
+viscosity = 0.5
+splash = 0.1
+depth = 0.006
+width = 2.0
+opacity = 0.92
+shine = 1.6
+gloss = 160
+reflection = 0.2
+
+[liquid.cum_green]
+mesh = "diluted_milk_green"
+density = 1030
+tension = 0.05
+viscosity = 0.5
+splash = 0.1
+depth = 0.006
+width = 2.0
+opacity = 0.92
+shine = 1.6
+gloss = 160
+reflection = 0.2
