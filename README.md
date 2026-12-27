@@ -2,7 +2,7 @@
 
 Liquid poured from any point in Skyrim: a stream that thins as it falls, breaks into
 drops, splashes, and leaves a puddle that follows the floor and dries up. Water, ale, wine,
-milk, honey, blood, diluted milk and cum (both plain, yellowish, greenish) are included.
+milk, honey, blood and diluted milk (plain, yellowish, greenish) are included.
 
 It is a framework: nothing pours until a script or the console asks. No plugin file,
 nothing stored in saves.
