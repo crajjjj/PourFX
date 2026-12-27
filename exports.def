@@ -1,0 +1,15 @@
+LIBRARY	"PourFX"
+EXPORTS
+SKSEPlugin_Load
+PourFX_GetVersion
+PourFX_GetInterfaceVersion
+PourFX_Start
+PourFX_Pour
+PourFX_PourVolume
+PourFX_PourEx
+PourFX_Stop
+PourFX_StopFrom
+PourFX_StopAll
+PourFX_SetFlow
+PourFX_IsPouring
+PourFX_GetPoured
