@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 MESHES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dist', 'meshes', 'PourFX')
 IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dist', 'textures', 'PourFX')
 WIDTH, HEIGHT, SCALE = 330, 560, 2
-OPACITY = {'water': 0.45, 'ale': 0.75, 'wine': 0.92, 'milk': 0.97, 'honey': 0.88, 'blood': 0.95,
+OPACITY = {'water': 0.45, 'ale': 0.75, 'wine': 0.92, 'milk': 0.97, 'honey': 0.88, 'blood': 0.95, 'oil': 0.95,
            'diluted_milk': 0.62, 'diluted_milk_yellow': 0.62, 'diluted_milk_green': 0.62}
 
 

@@ -18,7 +18,7 @@ subs:
       - name: liquid
         type: string
         default: water
-        help: water, ale, wine, milk, honey, blood, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
+        help: water, ale, wine, milk, honey, blood, oil, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
       - name: flow
         type: float
         default: 150
@@ -38,7 +38,7 @@ subs:
       - name: liquid
         type: string
         default: water
-        help: water, ale, wine, milk, honey, blood, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
+        help: water, ale, wine, milk, honey, blood, oil, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
       - name: volume
         type: float
         default: 1000
@@ -58,7 +58,7 @@ subs:
       - name: liquid
         type: string
         default: water
-        help: water, ale, wine, milk, honey, blood, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
+        help: water, ale, wine, milk, honey, blood, oil, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
       - name: flow
         type: float
         default: 150
@@ -82,7 +82,7 @@ subs:
       - name: liquid
         type: string
         default: water
-        help: water, ale, wine, milk, honey, blood, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
+        help: water, ale, wine, milk, honey, blood, oil, diluted_milk, diluted_milk_yellow, diluted_milk_green, cum, cum_yellow, cum_green, or one of your own
       - name: flow
         type: float
         default: 150

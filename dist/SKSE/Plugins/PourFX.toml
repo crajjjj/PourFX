@@ -98,6 +98,17 @@ shine = 1.6
 gloss = 200
 reflection = 0.3
 
+[liquid.oil]
+density = 900
+tension = 0.032
+viscosity = 0.06
+splash = 0.3
+depth = 0.006
+opacity = 0.95
+shine = 2.2
+gloss = 250
+reflection = 0.6
+
 [liquid.diluted_milk]
 density = 1010
 tension = 0.055
