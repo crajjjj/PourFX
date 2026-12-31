@@ -76,4 +76,18 @@ Every liquid takes a `width` of its own as well.
     xmake run fluidtest <folder>            # checks the fluid, writes posed frames
     python tools/preview.py <folder>        # draws them into <folder>\preview.png
 
-GPL-3.0; see NOTICE.txt for the parts adapted from OStrands.
+## License
+
+PourFX, Copyright (C) 2026 crajjjj. Source code: https://github.com/crajjjj/PourFX
+
+PourFX is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License, version 3, as published by the Free Software
+Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. The full license is in LICENSE (PourFX-LICENSE.txt in the mod
+archive).
+
+Some parts are adapted from OStrands (GPL-3.0). The DLL links CommonLibSSE-NG
+(GPL-3.0-or-later, with a modding and a linking exception), spdlog (MIT), rapidcsv
+(BSD 3-Clause) and toml++ (MIT). NOTICE.txt (PourFX-NOTICE.txt in the mod archive)
+names them and carries their license texts.
