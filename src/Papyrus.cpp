@@ -64,7 +64,8 @@ namespace PourFX::Papyrus
 		RE::BSFixedString GetLiquids(RE::StaticFunctionTag*)
 		{
 			std::string names;
-			for (const auto& liquid : Settings::Get()->liquids) {
+			const auto  settings = Settings::Get();  // held: a reload may put another in its place
+			for (const auto& liquid : settings->liquids) {
 				names += (names.empty() ? "" : ", ") + liquid.name;
 			}
 			return names;

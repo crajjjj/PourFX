@@ -17,6 +17,11 @@ namespace PourFX
 		constexpr float kFastest = 10.0f;       // metres per second a mouth can lend its liquid
 		constexpr int   kClonesPerFrame = 3;
 		constexpr std::size_t kMostSpares = 24;
+		constexpr std::size_t kMostSources = 8;  // a pool looks through, for the ground under them
+		constexpr std::size_t kMostFeeding = 8;  // pours a pool makes room for: [puddle] per_stream puddles each
+		constexpr float       kTextEvery = 0.25f;  // seconds between two writings of the status text
+		constexpr float       kDrapeWithin = 32.0f;  // game units the landscape may lie from where a puddle's probes put a point
+		constexpr float       kNoHeight = -1e30f;
 
 		RE::NiPoint3 ToWorld(const RE::NiPoint3& a_origin, const Vec3& a_point)
 		{
@@ -115,12 +120,19 @@ namespace PourFX
 
 	void Pours::Reset()
 	{
-		for (auto& pour : _pours) {
-			if (pour->root && pour->root->parent) {
-				pour->root->parent->DetachChild2(pour->root.get());
+		const auto detach = [](Drawn& a_drawn) {
+			if (a_drawn.root && a_drawn.root->parent) {
+				a_drawn.root->parent->DetachChild2(a_drawn.root.get());
 			}
+		};
+		for (auto& pour : _pours) {
+			detach(*pour);
+		}
+		for (auto& pool : _pools) {
+			detach(*pool);
 		}
 		_pours.clear();
+		_pools.clear();
 		_spares.clear();
 		_models.clear();
 		std::scoped_lock guard(_lock);
@@ -131,14 +143,21 @@ namespace PourFX
 
 	void Pours::Update(float a_delta)
 	{
+		const auto began = std::chrono::steady_clock::now();
 		const auto settings = Settings::Get();
 		if (settings != _settings) {
 			_settings = settings;
 			++_generation;
-			for (auto& pour : _pours) {
-				if (const auto* liquid = settings->Find(pour->liquid.name)) {
-					pour->liquid = *liquid;
+			const auto relook = [&](Drawn& a_drawn) {
+				if (const auto* liquid = settings->Find(a_drawn.liquid.name)) {
+					a_drawn.liquid = *liquid;
 				}
+			};
+			for (auto& pour : _pours) {
+				relook(*pour);
+			}
+			for (auto& pool : _pools) {
+				relook(*pool);
 			}
 		}
 		std::vector<Request> requests;
@@ -149,7 +168,7 @@ namespace PourFX
 		for (auto& request : requests) {
 			Apply(request, *settings);
 		}
-		if (_pours.empty()) {
+		if (_pours.empty() && _pools.empty()) {
 			return;
 		}
 		_cloneBudget = kClonesPerFrame;
@@ -162,7 +181,35 @@ namespace PourFX
 			_live.erase(a_pour->handle);
 			return true;
 		});
-		Publish();
+		// After the pours, which have handed over what landed this frame.
+		std::erase_if(_pools, [&](const std::shared_ptr<Pool>& a_pool) {
+			const auto feeding = static_cast<std::size_t>(a_pool.use_count() - 1);
+			if (settings->enabled && Settle(*a_pool, feeding, a_delta, *settings)) {
+				return false;
+			}
+			Dispose(*a_pool);
+			return true;
+		});
+		// The text is for a person: four times a second, and at once when a pour comes or goes.
+		_sinceText += a_delta;
+		const bool text = _sinceText >= kTextEvery || _pours.size() + _pools.size() != _toldOf;
+		if (text) {
+			_sinceText = 0.0f;
+			_toldOf = _pours.size() + _pools.size();
+		}
+		Publish(text);
+
+		const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
+		const auto  casts = Ground::Casts();
+		_cost += (spent - _cost) * 0.05f;
+		_rays += (static_cast<float>(casts - _casts) - _rays) * 0.05f;
+		_casts = casts;
+		_worst = std::max(_worst, spent);
+		_window += a_delta;
+		if (_window >= 10.0f) {
+			_window = 0.0f;
+			_worstBefore = std::exchange(_worst, 0.0f);
+		}
 	}
 
 	void Pours::Apply(Request& a_request, const Settings& a_settings)
@@ -181,7 +228,7 @@ namespace PourFX
 					const auto oldest = std::ranges::find_if(_pours, [](const auto& a_pour) { return a_pour->flowing && a_pour->ending < 0.0f; });
 					close(**oldest);
 				}
-				// Puddles left by old pours are the first to go.
+				// Streams still falling from closed mouths are the first to go.
 				if (_pours.size() >= static_cast<std::size_t>(a_settings.maxPours) * 3) {
 					const auto left = std::ranges::find_if(_pours, [](const auto& a_pour) { return !a_pour->flowing; });
 					if (left != _pours.end()) {
@@ -220,6 +267,10 @@ namespace PourFX
 				_status.clear();
 			}
 			_pours.clear();
+			for (auto& pool : _pools) {
+				Dispose(*pool);
+			}
+			_pools.clear();
 			break;
 		default:
 			for (auto& pour : _pours) {
@@ -358,36 +409,153 @@ namespace PourFX
 		if (!cell || !cell->IsAttached()) {
 			return false;  // everyone has left; nothing of it is worth keeping
 		}
-		const auto source = a_pour.order.source.get();
-		const auto cast = [&](const Vec3& a_from, const Vec3& a_to, Ground::Sees a_sees) {
-			auto contact = Ground::Cast(cell, ToWorld(a_pour.origin, a_from), ToWorld(a_pour.origin, a_to), source.get(), a_sees, a_settings.hitActors);
+		const auto                     source = a_pour.order.source.get();
+		const RE::TESObjectREFR* const own[] = { source.get() };
+		a_pour.stream.Step(a_delta, nozzle, a_pour.liquid.fluid, a_settings.stream, [&](const Vec3& a_from, const Vec3& a_to) {
+			auto contact = Ground::Cast(cell, ToWorld(a_pour.origin, a_from), ToWorld(a_pour.origin, a_to), own,
+				{ Ground::Sees::kEverything, a_settings.hitActors, a_settings.measureLand, a_settings.debugLog });
 			if (contact) {
 				contact->point = ToLocal(a_pour.origin, { contact->point.x, contact->point.y, contact->point.z });
 			}
 			return contact;
-		};
-		a_pour.stream.Step(a_delta, nozzle, a_pour.liquid.fluid, a_settings.stream,
-			[&](const Vec3& a_from, const Vec3& a_to) { return cast(a_from, a_to, Ground::Sees::kEverything); });
-		const std::span<const Landing> landings = a_pour.stream.Landings();
-		a_pour.puddles.Step(a_delta, a_pour.pooling ? landings : landings.first(0), a_pour.liquid.fluid, a_settings.puddle,
-			[&](const Vec3& a_from, const Vec3& a_to) { return cast(a_from, a_to, Ground::Sees::kFixed); });
-		if (!a_pour.flowing && a_pour.stream.Idle() && a_pour.puddles.All().empty()) {
+		});
+		if (const auto landings = a_pour.stream.Landings(); !landings.empty() && a_pour.pooling && a_settings.puddle.enabled) {
+			auto&      pool = PoolOf(a_pour, a_settings);
+			const Vec3 shift = ToLocal(pool.origin, a_pour.origin);  // from the pour's frame to the pool's
+			for (auto landing : landings) {
+				landing.contact.point += shift;
+				pool.landings.push_back(landing);
+			}
+		}
+		if (!a_pour.flowing && a_pour.stream.Idle()) {
 			return false;
 		}
 		Draw(a_pour, a_delta, a_settings);
 		return true;
 	}
 
-	void Pours::Publish()
+	// The pool of the pour's liquid in its cell; made when there is none.
+	Pours::Pool& Pours::PoolOf(Pour& a_pour, const Settings& a_settings)
 	{
+		if (a_pour.pool && a_pour.pool->cell == a_pour.cell && std::ranges::contains(_pools, a_pour.pool)) {
+			return *a_pour.pool;
+		}
+		const auto found = std::ranges::find_if(_pools, [&](const auto& a_pool) { return a_pool->cell == a_pour.cell && a_pool->liquid.name == a_pour.liquid.name; });
+		if (found != _pools.end()) {
+			a_pour.pool = *found;
+			if (a_settings.debugLog) {
+				logger::info("pour {}: feeds the {} puddles of {} there", a_pour.handle, a_pour.pool->puddles.All().size(), a_pour.liquid.name);
+			}
+		} else {
+			// One more than allowed: the oldest that nothing feeds any more goes.
+			if (_pools.size() >= static_cast<std::size_t>(a_settings.maxPours)) {
+				const auto idle = std::ranges::find_if(_pools, [](const auto& a_pool) { return a_pool.use_count() == 1; });
+				if (idle != _pools.end()) {
+					Dispose(**idle);
+					_pools.erase(idle);
+				}
+			}
+			auto pool = std::make_shared<Pool>(++_lastPool * 104729u);
+			pool->liquid = a_pour.liquid;
+			pool->origin = a_pour.origin;
+			pool->cell = a_pour.cell;
+			_pools.push_back(pool);
+			a_pour.pool = std::move(pool);
+			if (a_settings.debugLog) {
+				logger::info("pour {}: lays the first puddles of {} in cell {:08X}", a_pour.handle, a_pour.liquid.name, a_pour.cell);
+			}
+		}
+		auto& sources = a_pour.pool->sources;
+		if (!std::ranges::contains(sources, a_pour.order.source)) {
+			if (sources.size() >= kMostSources) {
+				sources.erase(sources.begin());
+			}
+			sources.push_back(a_pour.order.source);
+		}
+		return *a_pour.pool;
+	}
+
+	// Steps the puddles with what landed in them this frame. False once there is nothing left.
+	bool Pours::Settle(Pool& a_pool, std::size_t a_feeding, float a_delta, const Settings& a_settings)
+	{
+		auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(a_pool.cell);
+		if (!cell || !cell->IsAttached()) {
+			return false;  // everyone has left; nothing of it is worth keeping
+		}
+		// A barrel stands in its puddle: the ground is looked for through it.
+		std::array<RE::NiPointer<RE::TESObjectREFR>, kMostSources> held;
+		std::array<const RE::TESObjectREFR*, kMostSources>         through{};
+		std::size_t                                                count = 0;
+		for (const auto& handle : a_pool.sources) {
+			if (auto ref = handle.get(); ref && count < kMostSources) {
+				through[count] = ref.get();
+				held[count++] = std::move(ref);
+			}
+		}
+		a_pool.puddles.Limit(static_cast<std::size_t>(std::max(a_settings.perStream, 1)) * std::clamp<std::size_t>(a_feeding, 1, kMostFeeding));
+		a_pool.puddles.Step(a_delta, a_pool.landings, a_pool.liquid.fluid, a_settings.puddle, [&](const Vec3& a_from, const Vec3& a_to) {
+			auto contact = Ground::Cast(cell, ToWorld(a_pool.origin, a_from), ToWorld(a_pool.origin, a_to), std::span(through.data(), count),
+				{ Ground::Sees::kFixed, a_settings.hitActors, a_settings.measureLand, a_settings.debugLog });
+			if (contact) {
+				contact->point = ToLocal(a_pool.origin, { contact->point.x, contact->point.y, contact->point.z });
+			}
+			return contact;
+		});
+		a_pool.landings.clear();
+		if (a_pool.puddles.All().empty() && a_feeding == 0) {
+			return false;
+		}
+		Draw(a_pool, a_settings);
+		return true;
+	}
+
+	void Pours::Publish(bool a_text)
+	{
+		if (!a_text) {
+			std::scoped_lock guard(_lock);
+			for (const auto& pour : _pours) {
+				if (const auto live = _live.find(pour->handle); live != _live.end()) {
+					live->second = pour->stream.Emitted() / kMillilitre;
+				}
+			}
+			return;
+		}
 		std::string status;
 		for (const auto& pour : _pours) {
-			status += std::format("{}{}: {} from {}, {:.0f} ml/s, {:.0f} ml so far, {} nodes, {} drops, {} puddles", status.empty() ? "" : "; ", pour->handle, pour->liquid.name,
+			status += std::format("{}{}: {} from {}, {:.0f} ml/s, {:.0f} ml so far, {} nodes, {} drops", status.empty() ? "" : "; ", pour->handle, pour->liquid.name,
 				pour->order.node.empty() ? "the root" : pour->order.node, pour->stream.Mouth().flow / kMillilitre, pour->stream.Emitted() / kMillilitre, pour->stream.Nodes().size(),
-				pour->stream.Drops().size(), pour->puddles.All().size());
+				pour->stream.Drops().size());
 			if (pour->absent > 0.0f) {
 				status += " (no mouth: is the node name right?)";
 			}
+		}
+		// What the puddles lie on, by the names [puddle.lifts] takes.
+		for (const auto& pool : _pools) {
+			if (pool->puddles.All().empty()) {
+				continue;
+			}
+			std::array<int, 64> on{};
+			for (const auto& puddle : pool->puddles.All()) {
+				++on[puddle.layer % on.size()];
+			}
+			std::string where;
+			for (std::size_t layer = 0; layer < on.size(); ++layer) {
+				if (on[layer] > 0) {
+					where += std::format("{}{} on {}", where.empty() ? "" : ", ", on[layer], Ground::LayerName(static_cast<std::uint8_t>(layer)));
+				}
+			}
+			status += std::format("{}{} puddles of {}{}", status.empty() ? "" : "; ", pool->puddles.All().size(), pool->liquid.name, where.empty() ? "" : " (" + where + ")");
+		}
+		// How far the drawn landscape was from its collision, wherever a pour has met it.
+		if (const auto land = Ground::Landscape(); land.points > 0 || land.refused > 0) {
+			status += std::format("{}landscape: measured at {} points, {:.1f} units off its collision on average, {:+.1f} at most", status.empty() ? "Nothing is pouring; " : "; ", land.points,
+				land.points > 0 ? land.sum / land.points : 0.0, land.most);
+			if (land.refused > 0) {
+				status += std::format(", {} too far off to count", land.refused);
+			}
+		}
+		if (!_pours.empty() || !_pools.empty()) {
+			status += std::format("; cost: {:.2f} ms a frame, {:.2f} at most in 20 s, {:.0f} rays a frame", _cost, std::max(_worst, _worstBefore), _rays);
 		}
 		std::ranges::replace(status, '%', ' ');  // the console prints it as a format string
 		std::scoped_lock guard(_lock);
@@ -401,9 +569,9 @@ namespace PourFX
 
 	// ------------------------------------------------------------------ drawing
 
-	// The pour's node hangs under the cell's own, with its transform undone, so bones are
-	// posed in world units.
-	bool Pours::Mount(Pour& a_pour)
+	// The node hangs under the cell's own, with its transform undone, so bones are posed in
+	// world units.
+	bool Pours::Mount(Drawn& a_drawn)
 	{
 		const auto* player = RE::PlayerCharacter::GetSingleton();
 		const auto* model = player ? player->Get3D(false) : nullptr;
@@ -411,41 +579,41 @@ namespace PourFX
 		if (!parent) {
 			return false;
 		}
-		if (!a_pour.root) {
-			a_pour.root.reset(RE::NiNode::Create(0));
-			if (!a_pour.root) {
+		if (!a_drawn.root) {
+			a_drawn.root.reset(RE::NiNode::Create(0));
+			if (!a_drawn.root) {
 				return false;
 			}
-			a_pour.root->name = "PourFX";
-			a_pour.root->GetFlags().set(RE::NiAVObject::Flag::kAlwaysDraw);
+			a_drawn.root->name = "PourFX";
+			a_drawn.root->GetFlags().set(RE::NiAVObject::Flag::kAlwaysDraw);
 		}
-		if (a_pour.root->parent != parent) {
-			if (a_pour.root->parent) {
-				a_pour.root->parent->DetachChild2(a_pour.root.get());
+		if (a_drawn.root->parent != parent) {
+			if (a_drawn.root->parent) {
+				a_drawn.root->parent->DetachChild2(a_drawn.root.get());
 			}
-			parent->AttachChild(a_pour.root.get(), true);
+			parent->AttachChild(a_drawn.root.get(), true);
 		}
-		a_pour.root->local = parent->world.Invert();
+		a_drawn.root->local = parent->world.Invert();
 		return true;
 	}
 
-	void Pours::Dispose(Pour& a_pour)
+	void Pours::Dispose(Drawn& a_drawn)
 	{
-		if (!a_pour.root) {
+		if (!a_drawn.root) {
 			return;
 		}
-		for (auto& mesh : a_pour.meshes) {
-			a_pour.root->DetachChild2(mesh.root.get());
+		for (auto& mesh : a_drawn.meshes) {
+			a_drawn.root->DetachChild2(mesh.root.get());
 			if (_spares.size() < kMostSpares) {
 				mesh.used = false;
 				_spares.push_back(std::move(mesh));
 			}
 		}
-		a_pour.meshes.clear();
-		if (a_pour.root->parent) {
-			a_pour.root->parent->DetachChild2(a_pour.root.get());
+		a_drawn.meshes.clear();
+		if (a_drawn.root->parent) {
+			a_drawn.root->parent->DetachChild2(a_drawn.root.get());
 		}
-		a_pour.root.reset();
+		a_drawn.root.reset();
 	}
 
 	bool Pours::Clone(Mesh& a_mesh, const char* a_bone, std::size_t a_bones)
@@ -483,11 +651,11 @@ namespace PourFX
 		return true;
 	}
 
-	Pours::Mesh* Pours::Acquire(Pour& a_pour, const char* a_kind, const char* a_bone, std::size_t a_bones)
+	Pours::Mesh* Pours::Acquire(Drawn& a_drawn, const char* a_kind, const char* a_bone, std::size_t a_bones)
 	{
-		const auto path = std::format("PourFX\\{}_{}.nif", a_pour.liquid.mesh, a_kind);
-		auto       found = std::ranges::find_if(a_pour.meshes, [&](const Mesh& a_mesh) { return !a_mesh.used && a_mesh.path == path; });
-		if (found == a_pour.meshes.end()) {
+		const auto path = std::format("PourFX\\{}_{}.nif", a_drawn.liquid.mesh, a_kind);
+		auto       found = std::ranges::find_if(a_drawn.meshes, [&](const Mesh& a_mesh) { return !a_mesh.used && a_mesh.path == path; });
+		if (found == a_drawn.meshes.end()) {
 			Mesh       mesh;
 			const auto spare = std::ranges::find(_spares, path, &Mesh::path);
 			if (spare != _spares.end()) {
@@ -500,13 +668,13 @@ namespace PourFX
 				}
 			}
 			mesh.root->local = RE::NiTransform{};
-			a_pour.root->AttachChild(mesh.root.get(), true);
-			a_pour.meshes.push_back(std::move(mesh));
-			found = std::prev(a_pour.meshes.end());
+			a_drawn.root->AttachChild(mesh.root.get(), true);
+			a_drawn.meshes.push_back(std::move(mesh));
+			found = std::prev(a_drawn.meshes.end());
 			found->shaded = 0;
 		}
 		if (found->shaded != _generation) {
-			Shade(*found, a_pour.liquid);
+			Shade(*found, a_drawn.liquid);
 			found->shaded = _generation;
 		}
 		found->used = true;
@@ -543,12 +711,12 @@ namespace PourFX
 		}
 	}
 
-	void Pours::Pose(const Pour& a_pour, Mesh& a_mesh, std::span<const Bone> a_bones)
+	void Pours::Pose(const Drawn& a_drawn, Mesh& a_mesh, std::span<const Bone> a_bones)
 	{
 		for (std::size_t i = 0; i < a_bones.size() && i < a_mesh.bones.size(); ++i) {
 			const auto& [x, y, z] = a_bones[i].frame;
 			auto& local = a_mesh.bones[i]->local;
-			local.translate = ToWorld(a_pour.origin, a_bones[i].position);
+			local.translate = ToWorld(a_drawn.origin, a_bones[i].position);
 			local.scale = std::max(a_bones[i].scale * kUnits, 1e-4f);
 			auto& m = local.rotate.entry;
 			m[0][0] = x.x, m[1][0] = x.y, m[2][0] = x.z;
@@ -600,21 +768,84 @@ namespace PourFX
 			}
 			Pose(a_pour, *mesh, std::span(_drops).subspan(i, kDropsPerMesh * 2));
 		}
-		std::array<Bone, kPuddleBones> pool;
-		for (const auto& puddle : a_pour.puddles.All()) {
-			auto* mesh = Acquire(a_pour, "puddle", "Pool", kPuddleBones);
+		Hide(a_pour);
+		RE::NiUpdateData update{};
+		a_pour.root->Update(update);
+	}
+
+	void Pours::Draw(Pool& a_pool, const Settings& a_settings)
+	{
+		if (!Mount(a_pool)) {
+			return;
+		}
+		const auto* camera = RE::PlayerCamera::GetSingleton();
+		const auto* eye = camera ? camera->cameraRoot.get() : nullptr;
+		const bool  away = eye && std::ranges::none_of(a_pool.puddles.All(), [&](const Puddle& a_puddle) {
+			return eye->world.translate.GetDistance(ToWorld(a_pool.origin, a_puddle.centre)) <= a_settings.maxDistance;
+		});
+		a_pool.root->SetAppCulled(away);
+		if (away) {
+			return;
+		}
+		for (auto& mesh : a_pool.meshes) {
+			mesh.used = false;
+		}
+		std::array<Bone, kPuddleBones> bones;
+		std::vector<Draped>            draped;  // this frame's, in place of the last one's
+		for (const auto& puddle : a_pool.puddles.All()) {
+			auto* mesh = Acquire(a_pool, "puddle", "Pool", kPuddleBones);
 			if (!mesh) {
 				break;
 			}
-			PosePuddle(puddle, a_settings.lift / kUnits, pool);
-			Pose(a_pour, *mesh, pool);
+			const float lift = a_settings.LiftOn(puddle.layer);
+			PosePuddle(puddle, lift / kUnits, bones);
+			if (puddle.layer == Ground::kLand) {
+				Drape(a_pool, puddle, lift, 0.01f * a_settings.remeasure, bones, draped);
+			}
+			Pose(a_pool, *mesh, bones);
 		}
-		for (auto& mesh : a_pour.meshes) {
+		a_pool.draped = std::move(draped);
+		Hide(a_pool);
+		RE::NiUpdateData update{};
+		a_pool.root->Update(update);
+	}
+
+	// On the landscape every point of a puddle lies at the height the ground is drawn at
+	// under it. The puddle's own probes know the ground at two distances along twelve
+	// spokes; between those, rough ground goes its own way and the puddle cut into it.
+	// The heights are kept until the puddle's radius has changed by a_remeasure of itself.
+	void Pours::Drape(const Pool& a_pool, const Puddle& a_puddle, float a_lift, float a_remeasure, std::array<Bone, kPuddleBones>& a_bones, std::vector<Draped>& a_kept)
+	{
+		const auto old = std::ranges::find_if(a_pool.draped, [&](const Draped& a_draped) {
+			return a_draped.centre.x == a_puddle.centre.x && a_draped.centre.y == a_puddle.centre.y && a_draped.centre.z == a_puddle.centre.z;
+		});
+		Draped draped;
+		if (old != a_pool.draped.end() && std::abs(old->radius - a_puddle.radius) <= a_remeasure * a_puddle.radius) {
+			draped = *old;
+		} else {
+			draped.centre = a_puddle.centre;
+			draped.radius = a_puddle.radius;
+			for (std::size_t i = 0; i < kPuddleBones; ++i) {
+				const auto at = ToWorld(a_pool.origin, a_bones[i].position);
+				const auto height = Ground::LandHeight(at.x, at.y);
+				draped.heights[i] = height && std::abs(*height - at.z) <= kDrapeWithin ? *height : kNoHeight;
+			}
+		}
+		for (std::size_t i = 0; i < kPuddleBones; ++i) {
+			if (draped.heights[i] != kNoHeight) {
+				// the edge lies lower than the middle, as PosePuddle has it
+				a_bones[i].position.z = (draped.heights[i] + (i <= Puddle::kSpokes ? a_lift : 0.5f * a_lift) - a_pool.origin.z) / kUnits;
+			}
+		}
+		a_kept.push_back(draped);
+	}
+
+	void Pours::Hide(Drawn& a_drawn)
+	{
+		for (auto& mesh : a_drawn.meshes) {
 			if (!mesh.used) {
 				mesh.root->SetAppCulled(true);
 			}
 		}
-		RE::NiUpdateData update{};
-		a_pour.root->Update(update);
 	}
 }

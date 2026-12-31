@@ -28,9 +28,10 @@ namespace PourFX
 
 	struct Contact
 	{
-		Vec3    point;
-		Vec3    normal{ 0.0f, 0.0f, 1.0f };
-		Surface surface{ Surface::kFloor };
+		Vec3         point;
+		Vec3         normal{ 0.0f, 0.0f, 1.0f };
+		Surface      surface{ Surface::kFloor };
+		std::uint8_t layer{ 0 };  // the game's collision layer of what was hit; passed on, never read here
 	};
 
 	// The first thing in the way between two points, if any.

@@ -1,0 +1,5 @@
+# Copied files keep their bytes: the menu header's hash is recorded in
+# vendor\SKSEMenuFramework\README.txt and src\TomlEdit.h is a byte copy of
+# AudioUtil's; core.autocrlf would change them on checkout.
+vendor/SKSEMenuFramework/SKSEMenuFramework.h -text
+src/TomlEdit.h -text

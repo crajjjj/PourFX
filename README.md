@@ -15,7 +15,8 @@ It is a framework: nothing pours until a script or the console asks. No plugin f
 nothing stored in saves.
 
 Needs SKSE and Address Library. The console commands need
-[ConsoleUtil Extended](https://www.nexusmods.com/skyrimspecialedition/mods/133569).
+[ConsoleUtil Extended](https://www.nexusmods.com/skyrimspecialedition/mods/133569), the
+settings menu [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352).
 
 ## Try it
 
@@ -58,7 +59,9 @@ PourFX.PourVolume(akActor, "WEAPON", "water", 1000.0 * 0.5, 200.0 * Math.sqrt(0.
 
 `SetFlow(h, 80.0)` changes the strength of any running pour, `GetPoured(h)` tells how much has
 come out. Read it before `Stop`: it is 0 once the pour has ended. `SetPuddles(h, False)` keeps a
-pour from leaving puddles.
+pour from leaving puddles. The pours of one liquid in a cell share their puddles: a stream
+that lands in another's puddle feeds it, so a pour stopped and started again with another
+amount leaves one set of puddles, not two.
 
 `PourFX.psc` documents every function; `PourEx` sets direction, speed and offset.
 
@@ -73,6 +76,29 @@ Copy `include\API\PourFXAPI.h`, which explains them, and look them up with `GetP
 `PourFX_User.toml` beside it. The ones that matter most: `[stream] width` (streams look
 thin at 1, which is true to life), `splash`, and `[puddle] lift` if puddles flicker.
 Every liquid takes a `width` of its own as well.
+
+With SKSE Menu Framework installed, the PourFX pages of its menu (General, Streams,
+Puddles) change the same values in game. A change counts at once and is written into
+`PourFX_User.toml` when the menu closes; everything else in that file stays as you wrote
+it. The General page also pours a liquid in front of you and shows what `pour status`
+says. Liquids are set in the files only.
+
+For a slow game, the values that cost the most are `[general] max_pours`, `[stream]
+max_drops` and `[puddle] per_stream`: how many puddles one stream may keep, each drawn on
+its own.
+
+Outdoors a puddle lies on the landscape at the height it is drawn at (`[puddle]
+measure_land`): the landscape's collision, which everything else is laid on, lies a few
+units off that on a hillside, and a puddle laid there sinks into the ground. The ground
+under such a puddle is measured again each time the puddle has grown or shrunk by
+`[puddle] remeasure` percent (5).
+
+`[puddle.lifts]` gives a surface a lift of its own. The names are `land` for the measured
+landscape and the game's collision layers in lower case, words joined by `_` (`static`,
+`anim_static`, `terrain`, `ground`, `trees`): `ground = 3` keeps a puddle on outdoor ground
+that is not measured from sinking into it. `pour status` names what is under every puddle,
+how far the landscape was from its collision where pours have met it, and what PourFX
+costs a frame.
 
 A mod that needs a liquid of its own ships it as `SKSE\Plugins\PourFX\<ModName>.toml`,
 with `[liquid.<name>]` tables in the format of `PourFX.toml`. Those files are read after
@@ -99,7 +125,7 @@ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. The full license is in LICENSE (PourFX-LICENSE.txt in the mod
 archive).
 
-Some parts are adapted from OStrands (GPL-3.0). The DLL links CommonLibSSE-NG
-(GPL-3.0-or-later, with a modding and a linking exception), spdlog (MIT), rapidcsv
-(BSD 3-Clause) and toml++ (MIT). NOTICE.txt (PourFX-NOTICE.txt in the mod archive)
+Some parts are adapted from OStrands (GPL-3.0). The DLL links CommonLibSSE-NG and
+commonlib-shared (both GPL-3.0-or-later, with a modding and a linking exception), spdlog
+(MIT), rapidcsv (BSD 3-Clause) and toml++ (MIT). NOTICE.txt (PourFX-NOTICE.txt in the mod archive)
 names them and carries their license texts.

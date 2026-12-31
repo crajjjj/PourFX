@@ -25,6 +25,15 @@ namespace PourFX
 		return side * std::cos(a_turn * 2.0f * kPi) + other * std::sin(a_turn * 2.0f * kPi);
 	}
 
+	float Puddle::ReachTowards(const Vec3& a_along) const
+	{
+		const Vec3  side = Perpendicular(normal);
+		const Vec3  other = Cross(normal, side);
+		const float turn = std::atan2(Dot(a_along, other), Dot(a_along, side)) / (2.0f * kPi);  // -0.5 to 0.5
+		const auto  spokes = static_cast<float>(kSpokes);
+		return reach[static_cast<std::size_t>(std::lround(turn * spokes + spokes)) % kSpokes];
+	}
+
 	Vec3 Puddle::At(std::size_t a_rim, float a_share) const
 	{
 		const std::size_t spoke = (a_rim / 2) % kSpokes;
@@ -118,7 +127,7 @@ namespace PourFX
 		if (a_landing.spray) {
 			return;  // a speck of spray on dry ground leaves no puddle
 		}
-		if (_puddles.size() >= kMost) {
+		if (_puddles.size() >= _most) {
 			// The one left alone the longest makes room.
 			const auto oldest = std::ranges::max_element(_puddles, {}, &Puddle::idle);
 			_puddles.erase(oldest);
@@ -126,6 +135,7 @@ namespace PourFX
 		Puddle puddle;
 		puddle.centre = contact.point;
 		puddle.normal = contact.normal;
+		puddle.layer = contact.layer;
 		puddle.volume = a_landing.volume;
 		puddle.radius = std::min(kLeast, WantedRadius(a_landing.volume, a_fluid, a_tuning) + 0.004f);
 		puddle.reach.fill(1e9f);
@@ -162,6 +172,31 @@ namespace PourFX
 			puddle.radius += (wanted - puddle.radius) * (1.0f - std::exp(-a_delta / kSpread));
 			if (puddle.radius * 1.2f > puddle.probed) {
 				puddle.Probe(a_ground);
+			}
+		}
+		// A puddle grown over the middle of another takes it in: two drawn one over the other
+		// look like a small one lying on top of the big one. Not past a step or a wall it
+		// cannot spread over: the one behind it is a puddle of its own.
+		for (std::size_t i = 0; i < _puddles.size(); ++i) {
+			for (std::size_t j = i + 1; j < _puddles.size();) {
+				auto&       first = _puddles[i];
+				auto&       second = _puddles[j];
+				const bool  firstWins = first.radius >= second.radius;
+				auto&       greater = firstWins ? first : second;
+				const auto& lesser = firstWins ? second : first;
+				const Vec3  gap = lesser.centre - greater.centre;
+				const float height = Dot(gap, greater.normal);
+				const Vec3  flat = gap - greater.normal * height;
+				if (std::abs(height) >= 0.1f || Length(flat) >= std::min(greater.radius, greater.ReachTowards(flat))) {
+					++j;
+					continue;
+				}
+				greater.volume += lesser.volume;
+				greater.idle = std::min(greater.idle, lesser.idle);
+				if (!firstWins) {
+					first = second;
+				}
+				_puddles.erase(_puddles.begin() + static_cast<std::ptrdiff_t>(j));
 			}
 		}
 		std::erase_if(_puddles, [&](const Puddle& a_puddle) {

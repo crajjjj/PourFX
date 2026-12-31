@@ -25,10 +25,18 @@ hit_actors = true       # streams break on actors; off, they pass through
 
 [puddle]
 enabled = true
+per_stream = 6          # puddles one stream may keep at once; streams that share their puddles share this too. Past it a new puddle takes the place of the one left alone longest. Every puddle is drawn on its own, so fewer cost less
 largest = 0.6           # metres, the radius a puddle stops growing at
 life = 45               # seconds a puddle stays after the last drop
 drying = 15             # seconds it then takes to shrink away
 lift = 0.4              # game units a puddle floats above the ground; raise it if puddles flicker or sink into a floor
+measure_land = true     # outdoors, lay puddles on the landscape at the height it is drawn at; its collision lies a few units off that on a hillside
+remeasure = 5           # percent a puddle on the landscape grows or shrinks by before the ground under it is measured again; lower keeps a growing puddle closer to rough ground and measures more often
+
+[puddle.lifts]          # lift by what the puddle lies on, for what this names; "pour status" says what each lies on
+land = 1.5              # the landscape, where measure_land has found its drawn height
+ground = 3              # outdoor ground that is not measured: with measure_land off, or a placed piece of ground. With less, puddles on a hillside sink into it
+terrain = 3             # likewise
 
 # Liquids. The names are what scripts and the console ask for. The first five values are
 # physics: density (kg per cubic metre), surface tension (N/m), viscosity (Pa s), splash

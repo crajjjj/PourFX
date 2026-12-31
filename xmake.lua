@@ -2,7 +2,7 @@ set_xmakever("3.0.0")  -- the commonlibsse-ng submodule requires 3.0
 
 -- Globals
 PROJECT_NAME = "PourFX"
-PROJECT_VERSION = "0.1.3"
+PROJECT_VERSION = "0.3.0"
 PROJECT_AUTHOR = "crajjjj"
 
 -- Project
@@ -81,7 +81,7 @@ target(PROJECT_NAME)
     -- Source files
     add_files("src/**.cpp")
     add_headerfiles("src/**.h", "include/**.h")
-    add_includedirs("src", "include")
+    add_includedirs("src", "include", "vendor")
     set_pcxxheader("src/PCH.h")
 
     -- Exports (shared targets link via shflags; ldflags would be silently ignored)
@@ -153,4 +153,5 @@ target("fluidtest")
     set_default(false)
     add_files("test/main.cpp", "src/fluid/*.cpp")
     add_includedirs("src")
+    add_packages("toml++")  -- src/UserFile.h, what the menu writes
 target_end()

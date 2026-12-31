@@ -32,7 +32,9 @@ Int Function PourVolume(ObjectReference akSource, String asNode = "", String asL
 ;      to be something in the same cell
 Int Function PourEx(ObjectReference akSource, String asNode, String asLiquid, Float afFlow, Float afSeconds, Float afVolume, Float afSpeed, Int aiSpace, Float afDirX, Float afDirY, Float afDirZ, Float afOffsetX, Float afOffsetY, Float afOffsetZ) global native
 
-; Closes the mouth; what is in the air falls, puddles dry in their own time.
+; Closes the mouth; what is in the air falls, puddles dry in their own time. The pours of one
+; liquid in a cell share their puddles, so a pour stopped and started again with another
+; amount leaves one set of puddles, not two.
 Function Stop(Int aiHandle) global native
 Function StopFrom(ObjectReference akSource) global native
 ; abClear also removes the liquid in the air and every puddle at once.

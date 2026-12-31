@@ -60,7 +60,9 @@ std::int32_t PourFX_PourVolume(RE::TESObjectREFR* source, const char* node, cons
 std::int32_t PourFX_PourEx(RE::TESObjectREFR* source, const char* node, const char* liquid, float flow, float seconds, float volume, float speed,
 	std::int32_t space, float dirX, float dirY, float dirZ, float offsetX, float offsetY, float offsetZ);
 
-// Closes the mouth; what is in the air falls, puddles dry in their own time.
+// Closes the mouth; what is in the air falls, puddles dry in their own time. The pours of one
+// liquid in a cell share their puddles, so a pour stopped and started again with another
+// amount leaves one set of puddles, not two.
 void PourFX_Stop(std::int32_t handle);
 // Every pour of this source.
 void PourFX_StopFrom(RE::TESObjectREFR* source);

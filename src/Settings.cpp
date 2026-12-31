@@ -1,6 +1,11 @@
 #include "Settings.h"
 
+#include <map>
+
 #include <toml++/toml.hpp>
+
+#include "Ground.h"
+#include "UserFile.h"
 
 namespace PourFX
 {
@@ -10,8 +15,54 @@ namespace PourFX
 		constexpr auto kAddonFolder = "Data/SKSE/Plugins/PourFX";  // other mods' liquids, read between the two files
 		constexpr auto kUserFile = "Data/SKSE/Plugins/PourFX_User.toml";
 
-		std::mutex                      g_lock;
-		std::shared_ptr<const Settings> g_settings = std::make_shared<Settings>();
+		std::mutex                         g_lock;
+		std::shared_ptr<const Settings>    g_settings = std::make_shared<Settings>();
+		std::shared_ptr<const Settings>    g_shipped = g_settings;
+		std::map<std::string, std::string> g_unsaved;  // "puddle.lift" to its TOML text: what the menu changed and Save has not written
+
+		// In the order the menu shows them, table by table.
+		const Field kFields[]{
+			{ "general", "enabled", +[](Settings& a_s) { return &a_s.enabled; }, 0.0f, 0.0f, "PourFX on", nullptr,
+				"Off, nothing pours, and running pours and their puddles end." },
+			{ "general", "max_pours", +[](Settings& a_s) { return &a_s.maxPours; }, 1.0f, 32.0f, "Pours at once", nullptr,
+				"One more closes the one that has run the longest." },
+			{ "general", "max_distance", +[](Settings& a_s) { return &a_s.maxDistance; }, 500.0f, 50000.0f, "Draw distance", "%.0f units",
+				"Game units from the camera; farther pours are not drawn.", true },
+			{ "general", "debug_log", +[](Settings& a_s) { return &a_s.debugLog; }, 0.0f, 0.0f, "Log every pour", nullptr,
+				"Every pour that starts and what the ground under it is, in PourFX.log." },
+
+			{ "stream", "width", +[](Settings& a_s) { return &a_s.width; }, 0.25f, 6.0f, "Width", "%.2f",
+				"How thick streams and drops are drawn. 1 is true to life, and true to life looks thin." },
+			{ "stream", "unsteady", +[](Settings& a_s) { return &a_s.stream.unsteady; }, 0.0f, 2.0f, "Unsteady", "%.2f",
+				"0 is straight as from a tap, 1 a shaky hand." },
+			{ "stream", "cohesion", +[](Settings& a_s) { return &a_s.stream.cohesion; }, 0.05f, 50.0f, "Cohesion", "%.2f",
+				"How long a stream holds before it breaks into drops; below 1 sooner, above 1 later.", true },
+			{ "stream", "splash", +[](Settings& a_s) { return &a_s.stream.splash; }, 0.0f, 5.0f, "Splash", "%.2f",
+				"Spray thrown up where a stream lands; 0 is none." },
+			{ "stream", "max_drops", +[](Settings& a_s) { return &a_s.stream.maxDrops; }, 0.0f, 256.0f, "Drops per pour", nullptr,
+				"Drops and spray in the air per pour; every 32 are one draw call." },
+			{ "stream", "hit_actors", +[](Settings& a_s) { return &a_s.hitActors; }, 0.0f, 0.0f, "Break on actors", nullptr,
+				"Off, streams pass through actors." },
+
+			{ "puddle", "enabled", +[](Settings& a_s) { return &a_s.puddle.enabled; }, 0.0f, 0.0f, "Puddles", nullptr,
+				"Off, what lands leaves nothing on the ground." },
+			{ "puddle", "per_stream", +[](Settings& a_s) { return &a_s.perStream; }, 1.0f, 12.0f, "Puddles per stream", nullptr,
+				"Puddles one stream may keep at once; streams that share their puddles share this too. "
+				"Past it a new puddle takes the place of the one left alone longest. Every puddle is drawn on its own, so fewer cost less." },
+			{ "puddle", "largest", +[](Settings& a_s) { return &a_s.puddle.largest; }, 0.05f, 3.0f, "Largest", "%.2f m",
+				"The radius a puddle stops growing at." },
+			{ "puddle", "life", +[](Settings& a_s) { return &a_s.puddle.life; }, 0.0f, 3600.0f, "Stays", "%.0f s",
+				"Seconds a puddle stays after the last drop.", true },
+			{ "puddle", "drying", +[](Settings& a_s) { return &a_s.puddle.drying; }, 0.1f, 600.0f, "Dries in", "%.1f s",
+				"Seconds it then takes to shrink away.", true },
+			{ "puddle", "lift", +[](Settings& a_s) { return &a_s.lift; }, 0.0f, 10.0f, "Lift", "%.1f units",
+				"Game units a puddle floats above the ground; raise it if puddles flicker or sink into a floor." },
+			{ "puddle", "measure_land", +[](Settings& a_s) { return &a_s.measureLand; }, 0.0f, 0.0f, "Measure the landscape", nullptr,
+				"Outdoors, lay puddles on the landscape at the height it is drawn at; its collision lies a few units off that on a hillside." },
+			{ "puddle", "remeasure", +[](Settings& a_s) { return &a_s.remeasure; }, 0.0f, 50.0f, "Measure again at", "%.0f %%",
+				"Percent a puddle on the landscape grows or shrinks by before the ground under it is measured again; "
+				"lower keeps a growing puddle closer to rough ground and measures more often." },
+		};
 
 		std::string Lower(std::string_view a_text)
 		{
@@ -45,6 +96,25 @@ namespace PourFX
 		{
 			Read(a_table, a_key, a_value);
 			a_value = std::clamp(a_value, a_least, a_most);
+		}
+
+		void Read(const toml::table& a_file, const Field& a_field, Settings& a_settings)
+		{
+			const auto* table = a_file[a_field.table].as_table();
+			if (!table) {
+				return;
+			}
+			std::visit(
+				[&](auto a_at) {
+					auto& value = *a_at(a_settings);
+					using T = std::remove_cvref_t<decltype(value)>;
+					if constexpr (std::is_same_v<T, bool>) {
+						Read(*table, a_field.key, value);
+					} else {
+						Read(*table, a_field.key, value, static_cast<T>(a_field.least), static_cast<T>(a_field.most));
+					}
+				},
+				a_field.at);
 		}
 
 		std::string Utf8(const std::filesystem::path& a_path)
@@ -90,26 +160,23 @@ namespace PourFX
 
 		void Merge(Settings& a_settings, const toml::table& a_file)
 		{
-			if (const auto* general = a_file["general"].as_table()) {
-				Read(*general, "enabled", a_settings.enabled);
-				Read(*general, "debug_log", a_settings.debugLog);
-				Read(*general, "max_pours", a_settings.maxPours, 1, 32);
-				Read(*general, "max_distance", a_settings.maxDistance, 500.0f, 50000.0f);
-			}
-			if (const auto* stream = a_file["stream"].as_table()) {
-				Read(*stream, "width", a_settings.width, 0.25f, 6.0f);
-				Read(*stream, "unsteady", a_settings.stream.unsteady, 0.0f, 2.0f);
-				Read(*stream, "cohesion", a_settings.stream.cohesion, 0.05f, 50.0f);
-				Read(*stream, "splash", a_settings.stream.splash, 0.0f, 5.0f);
-				Read(*stream, "max_drops", a_settings.stream.maxDrops, 0, 256);
-				Read(*stream, "hit_actors", a_settings.hitActors);
+			for (const auto& field : kFields) {
+				Read(a_file, field, a_settings);
 			}
 			if (const auto* puddle = a_file["puddle"].as_table()) {
-				Read(*puddle, "enabled", a_settings.puddle.enabled);
-				Read(*puddle, "largest", a_settings.puddle.largest, 0.05f, 3.0f);
-				Read(*puddle, "life", a_settings.puddle.life, 0.0f, 3600.0f);
-				Read(*puddle, "drying", a_settings.puddle.drying, 0.1f, 600.0f);
-				Read(*puddle, "lift", a_settings.lift, 0.0f, 5.0f);
+				if (const auto* lifts = (*puddle)["lifts"].as_table()) {
+					for (const auto& [key, node] : *lifts) {
+						const std::string name(key.str());
+						const auto        layer = Ground::LayerCalled(name);
+						if (!layer) {
+							logger::warn("PourFX.toml: [puddle.lifts] names no surface \"{}\" on line {}; ignored. The README lists them", name, node.source().begin.line);
+							continue;
+						}
+						float lift = a_settings.LiftOn(*layer);
+						Read(*lifts, name.c_str(), lift, 0.0f, 10.0f);
+						a_settings.lifts[*layer] = lift;
+					}
+				}
 			}
 			MergeLiquids(a_settings, a_file);
 		}
@@ -153,6 +220,11 @@ namespace PourFX
 		return liquid != liquids.end() ? &*liquid : nullptr;
 	}
 
+	float Settings::LiftOn(std::uint8_t a_layer) const
+	{
+		return a_layer < lifts.size() ? lifts[a_layer].value_or(lift) : lift;
+	}
+
 	void Settings::Load()
 	{
 		auto settings = std::make_shared<Settings>();
@@ -176,17 +248,110 @@ namespace PourFX
 		for (const auto& path : AddonFiles()) {
 			read(path, [&](const toml::table& a_file) { MergeAddon(*settings, a_file, path); });
 		}
+		auto shipped = std::make_shared<const Settings>(*settings);
 		if (std::filesystem::exists(kUserFile, error)) {
 			read(kUserFile, merge);
 		}
 		logger::info("settings: {} liquids, {}", settings->liquids.size(), settings->enabled ? "on" : "off");
 		std::scoped_lock guard(g_lock);
 		g_settings = std::move(settings);
+		g_shipped = std::move(shipped);
+		g_unsaved.clear();  // the files have the word again
 	}
 
 	std::shared_ptr<const Settings> Settings::Get()
 	{
 		std::scoped_lock guard(g_lock);
 		return g_settings;
+	}
+
+	std::span<const Field> Settings::Fields()
+	{
+		return kFields;
+	}
+
+	std::shared_ptr<const Settings> Settings::Shipped()
+	{
+		std::scoped_lock guard(g_lock);
+		return g_shipped;
+	}
+
+	Settings::Value Settings::Of(const Field& a_field) const
+	{
+		// the table's functions only point at a member; nothing is written through them here
+		auto& settings = const_cast<Settings&>(*this);
+		return std::visit([&](auto a_at) -> Value { return *a_at(settings); }, a_field.at);
+	}
+
+	void Settings::Set(const Field& a_field, Value a_value)
+	{
+		std::scoped_lock guard(g_lock);
+		auto             settings = std::make_shared<Settings>(*g_settings);
+		std::string      literal;
+		std::visit(
+			[&](auto a_at) {
+				auto& value = *a_at(*settings);
+				using T = std::remove_cvref_t<decltype(value)>;
+				const auto* given = std::get_if<T>(&a_value);
+				if (!given) {
+					return;
+				}
+				T wanted = *given;
+				if constexpr (std::is_same_v<T, float>) {
+					wanted = std::isfinite(wanted) ? std::clamp(wanted, a_field.least, a_field.most) : a_field.least;
+				} else if constexpr (std::is_same_v<T, int>) {
+					wanted = std::clamp(wanted, static_cast<int>(a_field.least), static_cast<int>(a_field.most));
+				}
+				if (wanted != value) {
+					value = wanted;
+					literal = UserFile::Literal(wanted);
+				}
+			},
+			a_field.at);
+		if (!literal.empty()) {
+			g_unsaved[std::format("{}.{}", a_field.table, a_field.key)] = std::move(literal);
+			g_settings = std::move(settings);
+		}
+	}
+
+	void Settings::SetLift(std::uint8_t a_layer, float a_lift)
+	{
+		const auto name = Ground::LayerName(a_layer);
+		if (name.empty() || a_layer >= std::tuple_size_v<decltype(Settings::lifts)> || !std::isfinite(a_lift)) {
+			return;
+		}
+		a_lift = std::clamp(a_lift, 0.0f, 10.0f);
+		std::scoped_lock guard(g_lock);
+		if (g_settings->lifts[a_layer] == a_lift) {
+			return;
+		}
+		auto settings = std::make_shared<Settings>(*g_settings);
+		settings->lifts[a_layer] = a_lift;
+		g_unsaved["puddle.lifts." + name] = UserFile::Literal(a_lift);
+		g_settings = std::move(settings);
+	}
+
+	bool Settings::Save()
+	{
+		std::map<std::string, std::string> edits;
+		{
+			std::scoped_lock guard(g_lock);
+			edits.swap(g_unsaved);
+		}
+		if (edits.empty()) {
+			return true;
+		}
+		const auto result = UserFile::Rewrite(kUserFile, edits);
+		if (result.outcome != UserFile::Outcome::kWritten) {
+			logger::error("{}: {}; what the menu changed counts until the game closes and is tried again at the next save", kUserFile, result.why);
+			std::scoped_lock guard(g_lock);
+			g_unsaved.insert(edits.begin(), edits.end());  // not over what was changed again meanwhile
+			return false;
+		}
+		for (const auto& key : result.refused) {
+			logger::warn("{}: {} = {} could not be put in; set it by hand", kUserFile, key, edits[key]);
+		}
+		logger::info("{}: {} value(s) saved", kUserFile, edits.size() - result.refused.size());
+		return result.refused.empty();
 	}
 }

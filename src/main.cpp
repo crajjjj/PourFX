@@ -1,4 +1,5 @@
 #include "Hooks.h"
+#include "Menu.h"
 #include "Papyrus.h"
 #include "Pours.h"
 
@@ -9,6 +10,9 @@ namespace
 		switch (a_message->type) {
 		case SKSE::MessagingInterface::kInputLoaded:
 			PourFX::Hooks::Install();
+			break;
+		case SKSE::MessagingInterface::kDataLoaded:
+			PourFX::Menu::Register();  // every SKSE plugin is loaded by now
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 		case SKSE::MessagingInterface::kNewGame:

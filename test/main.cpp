@@ -8,6 +8,7 @@
 #include <fstream>
 #include <string>
 
+#include "UserFile.h"
 #include "fluid/Pose.h"
 
 using namespace PourFX;
@@ -248,6 +249,120 @@ namespace
 		Check(!pools.empty() && pools[0].centre.z < 0.01f && pools[0].centre.y > 0.9f, "liquid thrown at a wall collects at its foot");
 	}
 
+	// Two streams of one liquid with one set of puddles, as the plugin gives every pour of a
+	// liquid in a cell.
+	std::size_t Shared(float a_apart, float a_seconds, const Trace& a_ground = Floor)
+	{
+		Stream       left{ 91 }, right{ 92 };
+		Puddles      shared{ 93 };
+		Nozzle       one, other;
+		const Tuning tuning;
+		PuddleTuning pool;
+		pool.life = 60.0f;
+		one.position = { 0.0f, 0.0f, 0.6f };
+		other.position = { a_apart, 0.0f, 0.6f };
+		one.flow = other.flow = 200.0f * kMillilitre;
+		shared.Limit(2 * Puddles::kMost);
+		std::vector<Landing> landings;
+		for (float t = 0.0f; t < a_seconds; t += 1.0f / 60.0f) {
+			left.Step(1.0f / 60.0f, one, kWater, tuning, a_ground);
+			right.Step(1.0f / 60.0f, other, kWater, tuning, a_ground);
+			landings.assign(left.Landings().begin(), left.Landings().end());
+			landings.insert(landings.end(), right.Landings().begin(), right.Landings().end());
+			shared.Step(1.0f / 60.0f, landings, kWater, pool, a_ground);
+		}
+		return shared.All().size();
+	}
+
+	void Share()
+	{
+		const auto close = Shared(0.03f, 3.0f);
+		Check(close == 1, "a stream that lands in another's puddle feeds it, no puddle on top: " + Number(static_cast<double>(close)));
+		const auto early = Shared(0.25f, 1.0f);
+		const auto late = Shared(0.25f, 6.0f);
+		Check(early == 2 && late == 1, "two streams 25 cm apart make two puddles (" + Number(static_cast<double>(early)) + "), one once a puddle grows over the other's middle (" +
+										   Number(static_cast<double>(late)) + ")");
+		// The floor is 6 cm higher past x = 0.15: a step no edge crosses, close enough in height to count as one level.
+		const auto step = Shared(0.25f, 6.0f, [](const Vec3& a_from, const Vec3& a_to) { return Plane(a_from, a_to, a_from.x + a_to.x > 0.3f ? 0.06f : 0.0f); });
+		Check(step == 2, "but not over a step between them: " + Number(static_cast<double>(step)));
+	}
+
+	// What the menu does to PourFX_User.toml.
+	void Menu()
+	{
+		const std::string file =
+			"# mine\r\n"
+			"[general]\r\n"
+			"debug_log = true  # for a test\r\n"
+			"\r\n"
+			"[liquid.diluted_milk]\r\n"
+			"width = 1.25\r\n";
+		const auto spliced = UserFile::Splice(file, { { "general.debug_log", UserFile::Literal(false) },
+														{ "general.max_pours", UserFile::Literal(12) },
+														{ "puddle.remeasure", UserFile::Literal(2.5f) },
+														{ "puddle.lifts.land", UserFile::Literal(0.1f) } });
+		const auto read = toml::parse(spliced.text);
+		Check(spliced.refused.empty() && read["general"]["debug_log"].value<bool>() == false && read["general"]["max_pours"].value<int>() == 12 &&
+				  read["puddle"]["remeasure"].value<double>() == 2.5 && read["puddle"]["lifts"]["land"].value<double>() == 0.1,
+			"what the menu changes lands in the player's file");
+		Check(spliced.text.starts_with("# mine\r\n") && spliced.text.find("debug_log = false  # for a test\r\n") != std::string::npos &&
+				  spliced.text.find("[liquid.diluted_milk]\r\nwidth = 1.25\r\n") != std::string::npos,
+			"and the comments, liquids and layout in it stay");
+		std::size_t bare = 0;
+		for (std::size_t i = 0; i < spliced.text.size(); ++i) {
+			bare += spliced.text[i] == '\n' && (i == 0 || spliced.text[i - 1] != '\r') ? 1 : 0;
+		}
+		Check(bare == 0, "in the file's own line endings");
+
+		const auto lifted = UserFile::Splice("[puddle.lifts]\nground = 3\n", { { "puddle.per_stream", UserFile::Literal(4) }, { "puddle.lifts.ground", UserFile::Literal(2.0f) } });
+		const auto again = toml::parse(lifted.text);
+		Check(lifted.refused.empty() && again["puddle"]["per_stream"].value<int>() == 4 && again["puddle"]["lifts"]["ground"].value<double>() == 2.0,
+			"a file with [puddle.lifts] and no [puddle] takes a [puddle] value too");
+
+		const auto fresh = UserFile::Splice("# new\n", { { "stream.width", UserFile::Literal(1.25f) } });
+		Check(fresh.refused.empty() && fresh.text == "# new\n\n[stream]\nwidth = 1.25\n", "a new file gets the table and the value");
+
+		Check(UserFile::Literal(0.1f) == "0.1" && UserFile::Literal(5.0f) == "5.0" && UserFile::Literal(12) == "12" && UserFile::Literal(true) == "true",
+			"a number is written as it was set: " + UserFile::Literal(0.1f) + ", " + UserFile::Literal(5.0f));
+
+		const auto inlined = UserFile::Splice("[puddle]\nlifts = { ground = 3 }\n", { { "puddle.lifts.land", UserFile::Literal(1.0f) }, { "puddle.lift", UserFile::Literal(0.5f) } });
+		Check(inlined.refused == std::vector<std::string>{ "puddle.lifts.land" } && toml::parse(inlined.text)["puddle"]["lift"].value<double>() == 0.5,
+			"a value that cannot be put in safely is refused, and the others still go in");
+
+		bool threw = false;
+		try {
+			UserFile::Splice("[general\nenabled = true\n", { { "general.enabled", "false" } });
+		} catch (const toml::parse_error&) {
+			threw = true;
+		}
+		Check(threw, "a file that does not parse is left alone");
+
+		const auto path = (std::filesystem::temp_directory_path() / "PourFX_User_test.toml").string();
+		const auto on_disk = [&] {
+			std::ifstream stream(path, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+		};
+		std::filesystem::remove(path);
+		const auto made = UserFile::Rewrite(path.c_str(), { { "puddle.per_stream", UserFile::Literal(3) } });
+		Check(made.outcome == UserFile::Outcome::kWritten && on_disk().starts_with("# Your own PourFX values") && on_disk().ends_with("\n[puddle]\nper_stream = 3\n"),
+			"a missing PourFX_User.toml is made, with a line saying what it is");
+		std::ofstream(path, std::ios::binary) << "[stream]\nwidth = 1.2500000  # mine\n[liquid.x]\nopacity = 0.5\n";
+		const auto shorter = UserFile::Rewrite(path.c_str(), { { "stream.width", UserFile::Literal(2.0f) } });
+		Check(shorter.outcome == UserFile::Outcome::kWritten && on_disk() == "[stream]\nwidth = 2.0  # mine\n[liquid.x]\nopacity = 0.5\n",
+			"a value that gets shorter leaves nothing of the old text behind");
+		std::ofstream(path, std::ios::binary) << "[stream\nwidth = 1\n";
+		const auto broken = UserFile::Rewrite(path.c_str(), { { "stream.width", UserFile::Literal(2.0f) } });
+		Check(broken.outcome == UserFile::Outcome::kNotParsed && on_disk() == "[stream\nwidth = 1\n", "a broken file on disk stays as it is: " + broken.why);
+		std::ofstream(path, std::ios::binary) << "[stream]\nwidth = 1.0\n";
+		std::FILE* held = _fsopen(path.c_str(), "r+b", _SH_DENYRW);
+		const auto locked = UserFile::Rewrite(path.c_str(), { { "stream.width", UserFile::Literal(2.0f) } });
+		if (held) {
+			std::fclose(held);
+		}
+		Check(held && locked.outcome == UserFile::Outcome::kNotOpened && on_disk() == "[stream]\nwidth = 1.0\n", "and so does one another program holds");
+		std::filesystem::remove(path);
+	}
+
 	void Cost()
 	{
 		auto scene = Jet(250.0f, 0.8f, 1.2f);
@@ -358,6 +473,8 @@ int main(int a_count, char** a_args)
 	FrameRate();
 	Breakup();
 	Ground();
+	Share();
+	Menu();
 	Cost();
 	if (a_count > 1) {
 		Preview(a_args[1]);
