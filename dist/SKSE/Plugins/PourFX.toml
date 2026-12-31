@@ -2,7 +2,12 @@
 #
 # These are the defaults. To tune your game, put the tables and keys you want to change
 # into a file of your own next to this one, PourFX_User.toml; an update replaces this
-# file and never touches yours. In game, "pour reload" reads both again.
+# file and never touches yours. In game, "pour reload" reads them all again.
+#
+# Another mod that needs a liquid of its own ships it in a file of its own, under
+# SKSE\Plugins\PourFX\ (any name ending in .toml), as [liquid.<name>] tables like the
+# ones below. Those files are read after this one, in filename order, and only their
+# liquids count. PourFX_User.toml is read last.
 
 [general]
 enabled = true
@@ -141,42 +146,3 @@ opacity = 0.62
 shine = 1.4
 gloss = 180
 reflection = 0.35
-
-[liquid.cum]
-mesh = "milk"
-density = 1030
-tension = 0.05
-viscosity = 0.5
-splash = 0.1
-depth = 0.006
-width = 2.0
-opacity = 0.92
-shine = 1.6
-gloss = 160
-reflection = 0.2
-
-[liquid.cum_yellow]
-mesh = "diluted_milk_yellow"
-density = 1030
-tension = 0.05
-viscosity = 0.5
-splash = 0.1
-depth = 0.006
-width = 2.0
-opacity = 0.92
-shine = 1.6
-gloss = 160
-reflection = 0.2
-
-[liquid.cum_green]
-mesh = "diluted_milk_green"
-density = 1030
-tension = 0.05
-viscosity = 0.5
-splash = 0.1
-depth = 0.006
-width = 2.0
-opacity = 0.92
-shine = 1.6
-gloss = 160
-reflection = 0.2

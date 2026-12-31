@@ -67,6 +67,11 @@ Copy `include\API\PourFXAPI.h`, which explains them, and look them up with `GetP
 thin at 1, which is true to life), `splash`, and `[puddle] lift` if puddles flicker.
 Every liquid takes a `width` of its own as well.
 
+A mod that needs a liquid of its own ships it as `SKSE\Plugins\PourFX\<ModName>.toml`,
+with `[liquid.<name>]` tables in the format of `PourFX.toml`. Those files are read after
+`PourFX.toml` in filename order, only their liquids count, and `PourFX_User.toml` is read
+last. `mesh = "milk"` borrows the look of a liquid PourFX ships.
+
 ## Build
 
     git submodule update --init --recursive

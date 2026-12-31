@@ -17,7 +17,8 @@ namespace PourFX
 		float       reflection{ 0.5f };
 	};
 
-	// Data\SKSE\Plugins\PourFX.toml, with PourFX_User.toml on top.
+	// Data\SKSE\Plugins\PourFX.toml, other mods' liquids from SKSE\Plugins\PourFX\*.toml,
+	// and PourFX_User.toml on top.
 	struct Settings
 	{
 		bool         enabled{ true };

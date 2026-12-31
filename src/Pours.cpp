@@ -50,7 +50,7 @@ namespace PourFX
 			return 0;
 		}
 		if (!settings->Find(a_order.liquid)) {
-			logger::warn("no liquid called \"{}\" in PourFX.toml", a_order.liquid);
+			logger::warn("no liquid called \"{}\" in PourFX.toml or SKSE\\Plugins\\PourFX", a_order.liquid);
 			return 0;
 		}
 		a_order.flow = std::min(a_order.flow, 2000.0f);

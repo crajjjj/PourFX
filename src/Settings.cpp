@@ -7,6 +7,7 @@ namespace PourFX
 	namespace
 	{
 		constexpr auto kBaseFile = "Data/SKSE/Plugins/PourFX.toml";
+		constexpr auto kAddonFolder = "Data/SKSE/Plugins/PourFX";  // other mods' liquids, read between the two files
 		constexpr auto kUserFile = "Data/SKSE/Plugins/PourFX_User.toml";
 
 		std::mutex                      g_lock;
@@ -46,6 +47,47 @@ namespace PourFX
 			a_value = std::clamp(a_value, a_least, a_most);
 		}
 
+		std::string Utf8(const std::filesystem::path& a_path)
+		{
+			const auto text = a_path.generic_u8string();
+			return { text.begin(), text.end() };
+		}
+
+		// Returns how many liquids the file names.
+		std::size_t MergeLiquids(Settings& a_settings, const toml::table& a_file)
+		{
+			const auto* liquids = a_file["liquid"].as_table();
+			if (!liquids) {
+				return 0;
+			}
+			std::size_t count = 0;
+			for (const auto& [key, node] : *liquids) {
+				const auto* table = node.as_table();
+				if (!table) {
+					continue;
+				}
+				const std::string name = Lower(key.str());
+				auto              liquid = std::ranges::find(a_settings.liquids, name, &Liquid::name);
+				if (liquid == a_settings.liquids.end()) {
+					a_settings.liquids.push_back({ name, name });
+					liquid = std::prev(a_settings.liquids.end());
+				}
+				Read(*table, "mesh", liquid->mesh);
+				Read(*table, "width", liquid->width, 0.1f, 6.0f);
+				Read(*table, "density", liquid->fluid.density, 100.0f, 20000.0f);
+				Read(*table, "tension", liquid->fluid.tension, 0.001f, 1.0f);
+				Read(*table, "viscosity", liquid->fluid.viscosity, 0.0f, 1000.0f);
+				Read(*table, "splash", liquid->fluid.splash, 0.0f, 5.0f);
+				Read(*table, "depth", liquid->fluid.depth, 0.0005f, 0.1f);
+				Read(*table, "opacity", liquid->opacity, 0.01f, 1.0f);
+				Read(*table, "shine", liquid->shine, 0.0f, 20.0f);
+				Read(*table, "gloss", liquid->gloss, 1.0f, 1000.0f);
+				Read(*table, "reflection", liquid->reflection, 0.0f, 5.0f);
+				++count;
+			}
+			return count;
+		}
+
 		void Merge(Settings& a_settings, const toml::table& a_file)
 		{
 			if (const auto* general = a_file["general"].as_table()) {
@@ -69,33 +111,39 @@ namespace PourFX
 				Read(*puddle, "drying", a_settings.puddle.drying, 0.1f, 600.0f);
 				Read(*puddle, "lift", a_settings.lift, 0.0f, 5.0f);
 			}
-			const auto* liquids = a_file["liquid"].as_table();
-			if (!liquids) {
-				return;
+			MergeLiquids(a_settings, a_file);
+		}
+
+		// Another mod's file adds liquids and nothing else: the rest of the settings
+		// belong to the player.
+		void MergeAddon(Settings& a_settings, const toml::table& a_file, const std::string& a_path)
+		{
+			for (const char* table : { "general", "stream", "puddle" }) {
+				if (a_file.contains(table)) {
+					logger::warn("{}: [{}] is ignored; a file in SKSE\\Plugins\\PourFX only adds liquids", a_path, table);
+				}
 			}
-			for (const auto& [key, node] : *liquids) {
-				const auto* table = node.as_table();
-				if (!table) {
+			logger::info("{}: liquids added: {}", a_path, MergeLiquids(a_settings, a_file));
+		}
+
+		// The .toml files in the add-on folder, in filename order whatever their case.
+		std::vector<std::string> AddonFiles()
+		{
+			std::vector<std::pair<std::string, std::string>> files;  // sort key, path
+			std::error_code                                  error;
+			for (std::filesystem::directory_iterator entry(kAddonFolder, error), end; !error && entry != end; entry.increment(error)) {
+				std::error_code kind;
+				if (!entry->is_regular_file(kind) || Lower(Utf8(entry->path().extension())) != ".toml") {
 					continue;
 				}
-				const std::string name = Lower(key.str());
-				auto              liquid = std::ranges::find(a_settings.liquids, name, &Liquid::name);
-				if (liquid == a_settings.liquids.end()) {
-					a_settings.liquids.push_back({ name, name });
-					liquid = std::prev(a_settings.liquids.end());
-				}
-				Read(*table, "mesh", liquid->mesh);
-				Read(*table, "width", liquid->width, 0.1f, 6.0f);
-				Read(*table, "density", liquid->fluid.density, 100.0f, 20000.0f);
-				Read(*table, "tension", liquid->fluid.tension, 0.001f, 1.0f);
-				Read(*table, "viscosity", liquid->fluid.viscosity, 0.0f, 1000.0f);
-				Read(*table, "splash", liquid->fluid.splash, 0.0f, 5.0f);
-				Read(*table, "depth", liquid->fluid.depth, 0.0005f, 0.1f);
-				Read(*table, "opacity", liquid->opacity, 0.01f, 1.0f);
-				Read(*table, "shine", liquid->shine, 0.0f, 20.0f);
-				Read(*table, "gloss", liquid->gloss, 1.0f, 1000.0f);
-				Read(*table, "reflection", liquid->reflection, 0.0f, 5.0f);
+				files.emplace_back(Lower(Utf8(entry->path().filename())), Utf8(entry->path()));
 			}
+			std::ranges::sort(files);
+			std::vector<std::string> paths;
+			for (auto& file : files) {
+				paths.push_back(std::move(file.second));
+			}
+			return paths;
 		}
 	}
 
@@ -108,19 +156,28 @@ namespace PourFX
 	void Settings::Load()
 	{
 		auto settings = std::make_shared<Settings>();
-		for (const char* path : { kBaseFile, kUserFile }) {
-			std::error_code error;
-			if (!std::filesystem::exists(path, error)) {
-				if (path == kBaseFile) {
-					logger::error("{} is missing; no liquids to pour. Reinstall PourFX", path);
-				}
-				continue;
-			}
+		// a_path is UTF-8, which toml++ widens on Windows.
+		const auto read = [](const std::string& a_path, const auto& a_merge) {
 			try {
-				Merge(*settings, toml::parse_file(path));
+				a_merge(toml::parse_file(a_path));
 			} catch (const toml::parse_error& e) {
-				logger::error("{}: {} (line {}); the whole file is ignored", path, e.description(), e.source().begin.line);
+				logger::error("{}: {} (line {}); the whole file is ignored", a_path, e.description(), e.source().begin.line);
 			}
+		};
+		const auto merge = [&](const toml::table& a_file) { Merge(*settings, a_file); };
+
+		// PourFX.toml, then other mods' liquids, then the player's own file, which has the last word.
+		std::error_code error;
+		if (std::filesystem::exists(kBaseFile, error)) {
+			read(kBaseFile, merge);
+		} else {
+			logger::error("{} is missing; no liquids to pour. Reinstall PourFX", kBaseFile);
+		}
+		for (const auto& path : AddonFiles()) {
+			read(path, [&](const toml::table& a_file) { MergeAddon(*settings, a_file, path); });
+		}
+		if (std::filesystem::exists(kUserFile, error)) {
+			read(kUserFile, merge);
 		}
 		logger::info("settings: {} liquids, {}", settings->liquids.size(), settings->enabled ? "on" : "off");
 		std::scoped_lock guard(g_lock);
