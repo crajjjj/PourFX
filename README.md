@@ -1,5 +1,12 @@
 # PourFX
 
+<p align="center">
+  <a href="https://github.com/crajjjj/PourFX/releases/latest"><img src="https://img.shields.io/github/v/release/crajjjj/PourFX?label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Skyrim-SE%2FAE%2FVR-orange" alt="Skyrim SE/AE/VR">
+  <img src="https://img.shields.io/badge/plugin-SKSE%20(CommonLibSSE--NG)-8A2BE2" alt="SKSE plugin">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+</p>
+
 Liquid poured from any point in Skyrim: a stream that thins as it falls, breaks into
 drops, splashes, and leaves a puddle that follows the floor and dries up. Water, ale, wine,
 milk, honey, blood, oil and diluted milk (plain, yellowish, greenish) are included.
